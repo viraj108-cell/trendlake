@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Past weeks | trendlake</title>
+<link rel="stylesheet" href="{{ root }}assets/style.css">
+</head>
+<body>
+<div class="page">
+
+  <header class="masthead">
+    <a class="wordmark" href="{{ root }}index.html">trendlake</a>
+    <nav aria-label="Site">
+      <a href="{{ root }}index.html">Latest week</a>
+      <a href="{{ source_url }}">Source code</a>
+    </nav>
+  </header>
+
+  <section class="lede">
+    <h1>Past weeks</h1>
+    <p>Every edition stays as it was published. Rankings are not revised after the fact.</p>
+  </section>
+
+  {% for notice in notices %}
+  <p class="notice">{{ notice }}</p>
+  {% endfor %}
+
+  <ul class="editions">
+    {% for edition in editions %}
+    <li>
+      <a href="{{ edition.as_of }}.html">{{ edition.range_label }}</a>
+      <span>{{ edition.top_label }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+
+</div>
+</body>
+</html>
