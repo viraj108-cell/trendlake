@@ -15,6 +15,8 @@ dependencies = [
     "pyarrow>=17",
     "pyiceberg[sql-sqlite,pyarrow,pyiceberg-core]>=0.12,<0.13",
     "httpx>=0.27",
+    "dbt-core>=1.12,<1.13",
+    "dbt-duckdb>=1.12,<1.13",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +28,9 @@ trendlake = "trendlake.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/trendlake"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"dbt" = "trendlake/_dbt"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

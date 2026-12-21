@@ -1,0 +1,39 @@
+name: trendlake
+version: "0.1.0"
+config-version: 2
+profile: trendlake
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # Daily models rebuild the days in this inclusive range. The defaults mean
+  # "everything the bronze view currently exposes", which is what a full
+  # refresh wants.
+  start_date: "1970-01-01"
+  end_date: "2999-12-31"
+
+  # The trending mart covers the 7 days ending on this date. Unset means the
+  # latest day present in the fact tables.
+  as_of: null
+
+  # Ranking knobs. See docs/design.md, "Ranking", before changing them.
+  min_stargazers: 25
+  min_score: 3
+  score_prior: 25
+  held_back_star_only_share: 0.9
+  # Days of history needed before the star-only filter is allowed to act.
+  held_back_min_days: 14
+
+models:
+  trendlake:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: incremental
