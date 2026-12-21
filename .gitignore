@@ -1,0 +1,30 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Local state: the lake, the warehouse, rendered sites
+/data/
+/demo/
+/site/
+*.duckdb
+*.duckdb.wal
+
+# dbt
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+logs/
+
+# Dagster
+.dagster/
+tmp*/
+.tmp_dagster_home_*/
+
+# Secrets
+.env
+deploy/.env
