@@ -43,3 +43,11 @@ def test_hours_with_warnings_are_counted():
     report = status.summarize([entry(0, 100, warnings='[{"check": "stale_events"}]'), entry(1, 100)],
                               slo_seconds=1200, window_hours=168)
     assert report.hours_with_warnings == 1
+
+
+def test_freshness_reads_the_lake(demo_settings):
+    report = status.freshness(demo_settings)
+    assert report.hours_ingested == 168 and report.hours_missing == 0
+    assert report.latest_hour == datetime(2026, 12, 13, 23, tzinfo=UTC)
+    # Fixture files have no publication time, so lag stays unmeasured.
+    assert report.lag_p50_seconds is None

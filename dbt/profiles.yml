@@ -1,0 +1,27 @@
+trendlake:
+  target: "{{ env_var('TRENDLAKE_DBT_TARGET', 'local') }}"
+  outputs:
+    # Local catalog, data files on disk. Tests, CI and the demo use this.
+    local:
+      type: duckdb
+      path: "{{ env_var('TRENDLAKE_WAREHOUSE_PATH', '../data/warehouse.duckdb') }}"
+      threads: 2
+      settings:
+        TimeZone: UTC
+
+    # Data files on Cloudflare R2, read through the S3 API.
+    r2:
+      type: duckdb
+      path: "{{ env_var('TRENDLAKE_WAREHOUSE_PATH', '../data/warehouse.duckdb') }}"
+      threads: 2
+      extensions:
+        - httpfs
+      settings:
+        TimeZone: UTC
+      secrets:
+        - type: s3
+          key_id: "{{ env_var('R2_ACCESS_KEY_ID', '') }}"
+          secret: "{{ env_var('R2_SECRET_ACCESS_KEY', '') }}"
+          endpoint: "{{ env_var('R2_ACCOUNT_ID', '') }}.r2.cloudflarestorage.com"
+          region: auto
+          url_style: path

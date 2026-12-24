@@ -1,0 +1,23 @@
+version: 2
+
+sources:
+  - name: lake
+    schema: lake
+    description: >
+      Views over the Iceberg lake. trendlake.warehouse.register_bronze points
+      them at the data files for the window being built before each dbt run.
+    tables:
+      - name: bronze_events
+        description: >
+          One row per public GitHub event as recorded by GH Archive, with the
+          envelope fields and a few payload scalars. Already deduplicated
+          within each archive hour.
+        columns:
+          - name: event_id
+            description: GitHub's event id.
+          - name: event_type
+            description: WatchEvent, PushEvent, and so on. WatchEvent means a star.
+          - name: created_at
+            description: When GitHub says the event happened (UTC).
+          - name: file_hour
+            description: The hour of the archive file the row arrived in (UTC).

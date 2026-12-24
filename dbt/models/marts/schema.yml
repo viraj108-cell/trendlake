@@ -1,0 +1,66 @@
+version: 2
+
+models:
+  - name: fct_repo_daily
+    description: Activity per repo per GH Archive day.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [event_date, repo_id]
+    columns:
+      - name: event_date
+        data_tests: [not_null]
+      - name: repo_id
+        data_tests: [not_null]
+      - name: stargazers
+        description: Distinct accounts that starred the repo that day.
+
+  - name: fct_stars
+    description: One row per (repo, stargazer, day).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [event_date, repo_id, actor_id]
+    columns:
+      - name: starred_at
+        data_tests: [not_null]
+
+  - name: fct_actor_daily
+    description: Event counts per account per day.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [event_date, actor_id]
+
+  - name: mart_trending
+    description: >
+      Fastest-rising repos for the 7 days ending on as_of_date. One edition per
+      as_of_date; the site renders the latest and keeps the rest as an archive.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [as_of_date, repo_id]
+    columns:
+      - name: as_of_date
+        data_tests: [not_null]
+      - name: repo_name
+        data_tests: [not_null]
+      - name: score
+        description: Stars above the repo's usual week, in expected-spread units.
+        data_tests: [not_null]
+      - name: rank
+        description: 1 is the fastest riser. Null for repos held back as inorganic.
+      - name: star_only_share
+        description: >
+          Share of this week's stargazers with no other public activity in the
+          last five weeks.
+        data_tests:
+          - between_zero_and_one
+      - name: peak_hour_share
+        description: Share of this week's stars that arrived in the busiest single hour.
+        data_tests:
+          - between_zero_and_one
+      - name: is_held_back
+        description: True when the stargazer mix looks bought. Shown separately, never ranked.
+      - name: lookback_days_covered
+        description: Days of data present in the five weeks ending on as_of_date.
