@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fastest-rising GitHub repositories, {{ edition.range_label }} | trendlake</title>
+<meta name="description" content="GitHub repositories ranked by stars gained in the week of {{ edition.range_label }} against each repository's own usual week.">
+<link rel="stylesheet" href="{{ root }}assets/style.css">
+<link rel="alternate" type="application/json" href="{{ root }}data/{{ edition.as_of }}.json">
+</head>
+<body>
+<div class="page">
+
+  <header class="masthead">
+    <a class="wordmark" href="{{ root }}index.html">trendlake</a>
+    <nav aria-label="Site">
+      <a href="{{ root }}editions/index.html">Past weeks</a>
+      <a href="#method">How it's ranked</a>
+      <a href="{{ root }}data/{{ edition.as_of }}.json">This week as JSON</a>
+      <a href="{{ source_url }}">Source code</a>
+    </nav>
+  </header>
+
+  <section class="lede">
+    <h1>Fastest-rising repositories on GitHub</h1>
+    <p><span class="dates">{{ edition.range_label }}.</span>
+      Ranked by stars gained this week against each repository's own usual week, so a large project having an ordinary week does not make the list.</p>
+  </section>
+
+  {% for notice in notices %}
+  <p class="notice">{{ notice }}</p>
+  {% endfor %}
+
+  {% if edition.ranked %}
+  <ol class="ledger">
+    {% for repo in edition.ranked %}
+    <li class="entry">
+      <span class="rank" aria-label="Rank {{ repo.rank }}">{{ repo.rank }}</span>
+      <div class="repo">
+        <a class="repo-name" href="{{ repo.url }}"><span class="owner">{{ repo.owner }}/</span>{{ repo.name }}</a>
+        <p class="repo-note">{{ repo.note }}</p>
+      </div>
+      <div class="gauge" role="img" aria-label="Stargazers per week, oldest first: {{ repo.weekly | join(', ') }}">
+        {% for bar in repo.bars %}
+        <span class="bar{% if loop.last %} now{% endif %}" style="height: {{ bar.height }}%" data-tip="{{ bar.tip }}"></span>
+        {% endfor %}
+      </div>
+      <div class="figures">
+        <span class="now">{{ repo.stargazers_label }}</span>
+        <span class="usual">{{ repo.usual_label }}</span>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty">No repository cleared the bar in this window yet. The list fills in as more hours are ingested.</p>
+  {% endif %}
+
+  {% if edition.held_back %}
+  <section class="held" aria-labelledby="held-title">
+    <h2 id="held-title">Held back: {{ edition.held_back | length }} {{ "repository" if edition.held_back | length == 1 else "repositories" }}</h2>
+    <p>These gained enough stars to rank, but at least {{ held_threshold }} of the accounts that starred them did nothing else in public on GitHub in the last five weeks. That is what purchased stars look like, so they are listed here and not ranked. Names are not linked on purpose.</p>
+    <table>
+      <thead>
+        <tr><th scope="col">Repository</th><th scope="col">Stargazers</th><th scope="col">From star-only accounts</th><th scope="col">In the busiest hour</th></tr>
+      </thead>
+      <tbody>
+        {% for repo in edition.held_back %}
+        <tr><td>{{ repo.full_name }}</td><td>{{ repo.stargazers_label }}</td><td>{{ repo.star_only_label }}</td><td>{{ repo.peak_label }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  <div class="notes">
+    <section class="method" id="method">
+      <h2>How it's ranked</h2>
+      <p>A star only counts once per account per repository per week. For each repository, this week's count is compared with its usual week, the average of the complete weeks among the previous four.</p>
+      <p class="formula">score = (this week − usual week) ÷ √(usual week + {{ score_prior }})</p>
+      <p>The square root is roughly how much a repository's weekly stars wobble by chance, so the score reads as how far above normal the week was. To be listed, a repository needs at least {{ min_stargazers }} stargazers in the week and a score of {{ min_score }} or more.</p>
+      <p>Each small chart shows five weeks of stargazers, oldest on the left, this week in color. Every chart is scaled to its own repository: read the shape, and use the numbers beside it for size.</p>
+      <p>The star-only filter is a first pass with a threshold that has not been calibrated against known fake-star campaigns yet. Treat the held-back list as "looks inorganic", not as an accusation.</p>
+    </section>
+
+    <section class="pipeline" id="pipeline">
+      <h2>The data behind it</h2>
+      <dl>
+        <dt>Days of data in this window</dt><dd>{{ edition.window_days_covered }} of 7</dd>
+        <dt>Complete earlier weeks compared against</dt><dd>{{ edition.baseline_weeks }} of 4</dd>
+        {% if status.latest_label %}
+        <dt>Latest archive hour ingested</dt><dd>{{ status.latest_label }}</dd>
+        <dt>Hours ingested, last 7 days</dt><dd>{{ status.hours_label }}</dd>
+        <dt>Events in those hours</dt><dd>{{ status.rows_label }}</dd>
+        <dt>Typical delay, published to queryable</dt><dd>{{ status.p50_label }}</dd>
+        <dt>Slowest 5% of hours</dt><dd>{{ status.p95_label }}</dd>
+        {% endif %}
+      </dl>
+    </section>
+  </div>
+
+  <footer class="colophon">
+    <p>Built from <a href="https://www.gharchive.org/">GH Archive</a>, which records GitHub's public event timeline hour by hour. All dates are UTC and follow the archive's hourly files.</p>
+    <p>Page generated {{ generated_label }}.</p>
+  </footer>
+
+</div>
+</body>
+</html>

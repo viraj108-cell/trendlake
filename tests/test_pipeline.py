@@ -1,8 +1,9 @@
-"""End to end on the five-week demo: archive files in, ranking out."""
+"""End to end on the five-week demo: archive files in, ranked page out."""
 
+import json
 from datetime import date
 
-from trendlake import warehouse
+from trendlake import site, warehouse
 
 AS_OF = date(2026, 12, 13)
 
@@ -62,3 +63,37 @@ def test_rebuilding_a_day_is_idempotent(demo_settings):
     before = counts()
     warehouse.transform(demo_settings, date(2026, 12, 10), date(2026, 12, 10))
     assert counts() == before
+
+
+def test_site_shows_the_ranking_and_never_links_held_back_repos(demo, demo_settings):
+    out = site.render(demo_settings, demo / "site-test")
+    page = (out / "index.html").read_text()
+
+    assert "7 to 13 December 2026" in page
+    assert page.index("acme/</span>breakout") < page.index("rising/</span>accelerator")
+    assert 'href="https://github.com/acme/breakout"' in page
+    assert "l33t/free-nitro-gen" in page
+    assert "github.com/l33t" not in page
+    assert (out / "editions" / "2026-12-13.html").exists()
+    assert (out / "assets" / "style.css").exists()
+
+    data = json.loads((out / "data" / "latest.json").read_text())
+    assert [r["repo_name"] for r in data["ranked"][:2]] == ["acme/breakout", "rising/accelerator"]
+    assert [r["repo_name"] for r in data["held_back"]] == ["l33t/free-nitro-gen"]
+
+
+def test_repo_names_are_escaped_on_the_page():
+    row = {
+        "rank": 1, "repo_name": 'evil/<script>alert("x")</script>', "as_of_date": AS_OF,
+        "stargazers_7d": 30, "baseline_weekly": None, "is_new": False, "forks_7d": 0,
+        "prs_opened_7d": 0, "weekly_stargazers": [0, 0, 0, 0, 30],
+        "star_only_share": 0.1, "peak_hour_share": 0.2,
+    }
+    presented = site._present(row)
+    assert "<" not in presented["url"] and '"' not in presented["url"]
+
+
+def test_range_label_spans_months_and_years():
+    assert site.range_label(date(2026, 12, 7), date(2026, 12, 13)) == "7 to 13 December 2026"
+    assert site.range_label(date(2026, 11, 30), date(2026, 12, 6)) == "30 November to 6 December 2026"
+    assert site.range_label(date(2026, 12, 28), date(2027, 1, 3)) == "28 December 2026 to 3 January 2027"

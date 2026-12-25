@@ -70,6 +70,14 @@ def cmd_trending(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_render(settings: Settings, args: argparse.Namespace) -> int:
+    from trendlake import site
+
+    out = site.render(settings, Path(args.out) if args.out else settings.site_dir)
+    log.info("site written to %s", out)
+    return 0
+
+
 def cmd_status(settings: Settings, args: argparse.Namespace) -> int:
     report = status.freshness(settings, window_hours=args.hours)
     print(json.dumps(report.as_dict(), indent=2))
@@ -78,7 +86,7 @@ def cmd_status(settings: Settings, args: argparse.Namespace) -> int:
 
 def cmd_demo(settings: Settings, args: argparse.Namespace) -> int:
     """Run the whole pipeline on five weeks of synthetic data, offline."""
-    from trendlake import devdata
+    from trendlake import devdata, site
 
     root = Path(args.dir).resolve()
     source = root / "source"
@@ -98,7 +106,10 @@ def cmd_demo(settings: Settings, args: argparse.Namespace) -> int:
     last_day = (DEMO_END - timedelta(days=1)).date()
     warehouse.transform(settings, DEMO_START.date(), last_day, full_refresh=True)
     warehouse.build_trending(settings, last_day)
-    log.info("demo warehouse: %s", settings.warehouse_path)
+    out = site.render(settings, root / "site", notices=[
+        "Demo edition built from synthetic events, not real GitHub activity. "
+        "The repositories on this page do not exist."])
+    log.info("demo site: %s", out / "index.html")
     return 0
 
 
@@ -126,6 +137,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("trending", help="build the trending mart")
     p.add_argument("--as-of", help="last day of the 7-day window (default: latest day)")
     p.set_defaults(func=cmd_trending)
+
+    p = sub.add_parser("render", help="write the static site")
+    p.add_argument("--out", help="output directory")
+    p.set_defaults(func=cmd_render)
 
     p = sub.add_parser("status", help="freshness and coverage from the ingest log")
     p.add_argument("--hours", type=int, default=24 * 7)
