@@ -1,6 +1,6 @@
 # Design notes
 
-Why each piece is the way it is, what was traded away, and where the weak spots are.
+This file gives the reason for each design decision, its cost, and the known problems.
 
 ## Two sources, routed by date
 
@@ -8,9 +8,9 @@ The official GH Archive was the intended source. Its collector has been losing e
 
 The two sources differ in one way that matters to the models. The official archive files an event under the hour in its own timestamp: every event in a file falls inside that hour. The mirror files an event under the hour it was observed. In the measured hours the median event was stamped two minutes into its file's hour, but about a third were stamped more than a day earlier, and one in a hundred more than 44 hours earlier. GitHub's feed delivers some events late and the mirror records them when they show up.
 
-Because rows are keyed on the file hour (next section), late events cannot break replacement or double count. They do blur dates: a star observed on Monday that happened on Saturday is counted in Monday's week. For a weekly ranking that is a small error at the boundary, and it is the price of a source that actually has the stars.
+Because rows are keyed on the file hour (next section), late events cannot break replacement or double count. They do blur dates: a star observed on Monday that happened on Saturday is counted in Monday's week. For a weekly rank, that is a small error at the boundary. The official archive does not have this error, but it does not have the stars.
 
-Depending on a third-party mirror with no stated terms is a risk. The other option is a collector of its own against GitHub's events API, which is how both archives work. That is a project in itself and is not built.
+Depending on a third-party mirror with no stated terms is a risk. The other option is a collector of its own against GitHub's events API, which is how both archives work. I did not build one.
 
 ## The unit of work is an archive hour
 
@@ -32,9 +32,9 @@ Rows are parsed into a local DuckDB table, judged by `quality.audit`, and only t
 
 This is the write-audit-publish pattern without a staging branch. Iceberg branches would let the audit run against data already in object storage, which matters when the data is too big to hold on one machine. One archive hour fits in memory with room to spare, so the simpler version is enough.
 
-Checks that compare against history (volume, payload keys, the share of day-old events) read the previous 24 rows of `ops.ingest_log`. They warn instead of blocking: a real change upstream should get a human's attention, not stop the pipeline. They compare a source with its own recent past, not with a fixed number, because what is normal differs between the two sources.
+Checks that compare against history (volume, payload keys, the share of day-old events) read the previous 24 rows of `ops.ingest_log`. They warn and do not block, because a real change in the source must not stop the pipeline. They compare a source with its own recent past, not with a fixed number, because what is normal differs between the two sources.
 
-The row floor does block, and it earned its place on the first real run: it rejected the official archive's collapsed hour before anything was written.
+The row floor does block. On the first real run, it rejected the official archive's collapsed hour before anything was written.
 
 ## PyIceberg writes, DuckDB reads the files Iceberg names
 
@@ -72,7 +72,7 @@ The formula is in `dbt/models/marts/mart_trending.sql`. Choices behind it:
 - **Against the repo's own baseline.** GitHub's own trending page already answers "what got the most stars". This answers "what changed".
 - **A square-root denominator.** If stars arrived at random at the usual rate, the week-to-week spread would be about the square root of that rate. Dividing by it puts large and small repos on one scale.
 - **A prior of 25 in the denominator.** Without it, any repo with no history and 25 stars would outrank everything.
-- **Held back, not deleted.** Showing what was excluded and why is more convincing than a silent filter, and makes mistakes visible.
+- **Held back, not deleted.** The page shows each excluded repository and the reason, so a reader can find a mistake.
 
 Known limits: the star-only share uses only five weeks of public events, so a real person who only ever stars things looks the same as a purchased account. The 90% threshold is not calibrated. The filter stays off until the lake has 14 days of history, because "no other activity recently" means nothing over a three-hour window. The published list from the fake-stars study is the obvious thing to calibrate against.
 
@@ -92,18 +92,18 @@ Measured on three mirror hours on 21 December 2026: 841,288 events an hour, 26.3
 
 **Requests.** An hourly commit is on the order of ten object writes and a similar number of catalog calls, so a month is a few thousand of each against free tiers of one million. Requests are not a cost at this scale.
 
-**Compute.** Everything else is one small server. Hetzner's entry shared-CPU plan was reported at EUR 5.49 a month after its June 2026 price increase. That single line is most of the bill, which also means the "$8 a month" target lives or dies on the server price, not on storage. One hour took 28 seconds to download, parse, audit and commit on a GitHub-hosted runner with four cores; a two-core server will be slower and has not been timed.
+**Compute.** Everything else is one small server. Hetzner's entry shared-CPU plan was reported at EUR 5.49 a month after its June 2026 price increase. The server is most of the bill, so the "$8 a month" target depends on the server price. One hour took 28 seconds to download, parse, audit and commit on a GitHub-hosted runner with four cores; a two-core server will be slower and has not been timed.
 
 **Bandwidth.** 639 MB an hour is about 460 GB a month of download. That is free on R2's side and well inside the traffic allowance of any server plan, but it rules out metered connections.
 
 **Backfill.** The mirror's history back to 6 September 2026 is about 2,500 hourly files and 1.6 TB of download for roughly two billion events, if volume has been steady. It is a one-time job that moves a lot of bytes and stores few, and neither R2 nor GitHub's hosted runners charge for the transfer.
 
-## Weak spots
+## Known problems
 
 - **R2 has not been exercised.** The catalog and S3 paths are written from documentation.
 - **No table maintenance yet.** Each hourly commit adds a snapshot and replaced files linger until snapshots expire. R2 Data Catalog can expire snapshots on its own; compaction of 24 small files a day into one is not set up.
 - **Duplicates across days are not removed.** Ingest drops repeats within an hour and staging drops them within a build window. The same event appearing in two files on different days would be counted twice. It has not been measured how often that happens, and with the mirror filing events by observation time it is worth measuring.
 - **The warehouse will outgrow a small disk.** At 20 million events a day the per-account daily table gains a few million rows a day. Only the last five weeks are ever read, so it needs a retention step that does not exist yet.
 - **The live source is someone else's mirror.** See the first section.
-- **One machine.** If the server is down, hours queue up at the archive and the sensor catches up when it returns, six at a time. Nothing is lost, but freshness is.
+- **One machine.** If the server is down, hours queue up at the archive and the sensor catches up when it returns, six at a time. No data is lost, but the data is late.
 - **The ranking has only met synthetic data** beyond a three-hour preview. In that preview every leading repository had 80% or more star-only accounts, which is what a three-hour window does to that measure and why the filter waits for two weeks of history.
