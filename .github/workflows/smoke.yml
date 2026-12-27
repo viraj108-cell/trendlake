@@ -1,0 +1,162 @@
+name: smoke (real data)
+
+# Runs the pipeline on three real archive hours. It is the canary for upstream
+# changes and the source of the measured numbers in the docs: events per hour,
+# bytes per event in the lake, seconds per ingest.
+#
+# Two sources are measured side by side:
+#   opendigger  the GH Archive-compatible mirror, with production thresholds
+#   gharchive   the official archive, which has been losing most events since
+#               2025 (igrigorik/gharchive.org#326). Its row floor is lowered so
+#               the run can report how bad it is instead of just failing.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/**", "dbt/**", "pyproject.toml", ".github/workflows/smoke.yml"]
+  schedule:
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.source }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - source: opendigger
+            url: https://gharchive.open-digger.cn
+            min_rows: "10000"
+          - source: gharchive
+            url: https://data.gharchive.org
+            min_rows: "100"
+    env:
+      TRENDLAKE_DATA_DIR: ${{ github.workspace }}/data
+      TRENDLAKE_SOURCE_URL: ${{ matrix.url }}
+      TRENDLAKE_MIN_ROWS: ${{ matrix.min_rows }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+
+      - name: Pick three hours that are certainly published
+        run: |
+          echo "FROM=$(date -u -d '6 hours ago' +%Y-%m-%dT%H)" >> "$GITHUB_ENV"
+          echo "TO=$(date -u -d '3 hours ago' +%Y-%m-%dT%H)" >> "$GITHUB_ENV"
+          echo "FIRST_DAY=$(date -u -d '6 hours ago' +%Y-%m-%d)" >> "$GITHUB_ENV"
+          echo "LAST_DAY=$(date -u -d '4 hours ago' +%Y-%m-%d)" >> "$GITHUB_ENV"
+          echo "NEWEST_FILE=$(date -u -d '1 hour ago' +%Y-%m-%d-%-H)" >> "$GITHUB_ENV"
+          echo "PROBE_FILE=$(date -u -d '6 hours ago' +%Y-%m-%d-%-H)" >> "$GITHUB_ENV"
+
+      - name: What the source says about its own files
+        run: |
+          echo "now: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "--- headers of $PROBE_FILE.json.gz"
+          curl -sSI --max-time 60 "$TRENDLAKE_SOURCE_URL/$PROBE_FILE.json.gz" | grep -iE "^(HTTP|last-modified|content-length|etag|server|x-goog-generation)" || true
+          echo "--- is the hour that just closed ($NEWEST_FILE) published yet?"
+          curl -sSI --max-time 60 "$TRENDLAKE_SOURCE_URL/$NEWEST_FILE.json.gz" | grep -iE "^(HTTP|last-modified|content-length)" || true
+          echo "--- manifest, if the source publishes one"
+          curl -sS --max-time 60 "$TRENDLAKE_SOURCE_URL/$PROBE_FILE.manifest.json" | head -c 1500 || true
+          echo
+
+      - name: Ingest
+        run: trendlake ingest --from "$FROM" --to "$TO"
+
+      - name: Re-ingest one hour (must change nothing)
+        run: |
+          before=$(trendlake status | python -c "import json,sys; print(json.load(sys.stdin)['lake_rows'])")
+          trendlake ingest --hour "$FROM" --force
+          after=$(trendlake status | python -c "import json,sys; print(json.load(sys.stdin)['lake_rows'])")
+          echo "rows before $before, after $after"
+          test "$before" = "$after"
+
+      - name: Transform, rank, render
+        run: |
+          trendlake transform --start "$FIRST_DAY" --end "$LAST_DAY"
+          trendlake trending
+          trendlake render --out site
+
+      - name: Report
+        run: |
+          trendlake status > status.json
+          python - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, os
+          from datetime import UTC, datetime
+          import duckdb
+          from trendlake import lake
+          from trendlake.config import Settings
+
+          settings = Settings.from_env()
+          status = json.load(open("status.json"))
+          hours = status["hours_ingested"]
+          print(f"## Measured on real hours from {settings.source_url}\n")
+          print(f"- Hours: {hours} ({status['first_hour']} to {status['latest_hour']})")
+          print(f"- Events: {status['rows']:,} ({status['rows'] // hours:,} per hour)")
+          print(f"- Archive download: {status['source_bytes'] / hours / 1e6:.1f} MB per hour, gzipped")
+          print(f"- In the lake: {status['lake_bytes'] / hours / 1e6:.2f} MB per hour, "
+                f"{status['lake_bytes_per_event']} bytes per event")
+          print(f"- Ingest time, median: {status['ingest_seconds_p50']:.0f} s per hour")
+          print(f"- Hours committed with warnings: {status['hours_with_warnings']}\n")
+
+          catalog = lake.load_catalog(settings)
+          log = lake.read_log(lake.ingest_log_table(catalog))
+          print("### Per hour\n")
+          print("| hour | events | duplicates dropped | file published | warnings |\n|---|---:|---:|---|---|")
+          for entry in reversed(log):
+              print(f"| {entry['file_hour']:%m-%d %H}:00 | {entry['rows']:,} | {entry['duplicate_rows']:,} "
+                    f"| {entry['source_published_at']} | {entry['warnings']} |")
+
+          print("\n### Event types, latest hour\n")
+          print("| event type | events | payload keys |\n|---|---:|---|")
+          for name, count in sorted(log[0]["type_counts"].items(), key=lambda kv: -kv[1]):
+              print(f"| {name} | {count:,} | {', '.join(log[0]['payload_keys'].get(name, []))} |")
+
+          files, _ = lake.plan_event_files(lake.events_table(catalog),
+                                           datetime(2000, 1, 1, tzinfo=UTC), datetime(2200, 1, 1, tzinfo=UTC))
+          con = duckdb.connect()
+          con.execute("SET TimeZone = 'UTC'")
+          lag = con.execute(f"""
+              SELECT quantile_cont(m, [0.01, 0.5, 0.99]), min(m), max(m)
+              FROM (SELECT date_diff('second', file_hour, created_at) / 60.0 AS m
+                    FROM read_parquet({files}))
+          """).fetchone()
+          print("\n### Event time relative to the start of its archive hour, minutes\n")
+          print(f"p1 {lag[0][0]:.1f}, median {lag[0][1]:.1f}, p99 {lag[0][2]:.1f}, "
+                f"min {lag[1]:.1f}, max {lag[2]:.1f}")
+          stars = con.execute(f"""
+              SELECT count(*), count(DISTINCT repo_id), count(DISTINCT actor_id)
+              FROM read_parquet({files}) WHERE event_type = 'WatchEvent'
+          """).fetchone()
+          print(f"\nStars: {stars[0]:,} events on {stars[1]:,} repos from {stars[2]:,} accounts\n")
+
+          print("### Preview ranking (three hours of data, raw stars)\n")
+          if os.path.exists("site/data/latest.json"):
+              data = json.load(open("site/data/latest.json"))
+              print("| rank | repository | stargazers | star-only share |\n|---:|---|---:|---:|")
+              for row in data["ranked"][:15]:
+                  print(f"| {row['rank']} | {row['repo_name']} | {row['stargazers_7d']} | {row['star_only_share']:.0%} |")
+          else:
+              print("No repository cleared the bar in these hours.")
+          EOF
+          cat status.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smoke-site-${{ matrix.source }}
+          path: |
+            site
+            status.json
+          retention-days: 14

@@ -26,3 +26,14 @@ jobs:
       - run: ruff check .
       # Everything runs on synthetic archive hours; no network, no accounts.
       - run: pytest
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/Dockerfile -t trendlake .
+      # The deployed image must at least load its own definitions.
+      - run: >
+          docker run --rm -e DAGSTER_HOME=/tmp/dagster trendlake
+          sh -c "mkdir -p /tmp/dagster && dagster definitions validate -m trendlake.orchestration.definitions"

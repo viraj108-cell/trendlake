@@ -1,0 +1,58 @@
+# Single-machine deployment: Postgres for Dagster's own state, and one image
+# run three ways. Runs execute inside `code`, which is the only service that
+# needs the data volume.
+#
+#   cp deploy/.env.example deploy/.env    (then fill it in)
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# The Dagster UI has no login of its own, so it is bound to localhost. Reach
+# it with:  ssh -L 3000:localhost:3000 <server>
+
+x-trendlake: &trendlake
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  image: trendlake:latest
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DAGSTER_PG_USER}
+      POSTGRES_PASSWORD: ${DAGSTER_PG_PASSWORD}
+      POSTGRES_DB: ${DAGSTER_PG_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DAGSTER_PG_USER} -d ${DAGSTER_PG_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  code:
+    <<: *trendlake
+    command: ["dagster", "api", "grpc", "-h", "0.0.0.0", "-p", "4000",
+              "-m", "trendlake.orchestration.definitions"]
+    volumes:
+      - data:/data
+
+  webserver:
+    <<: *trendlake
+    command: ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000",
+              "-w", "/opt/dagster/home/workspace.yaml"]
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  daemon:
+    <<: *trendlake
+    command: ["dagster-daemon", "run", "-w", "/opt/dagster/home/workspace.yaml"]
+
+volumes:
+  pgdata:
+  data:

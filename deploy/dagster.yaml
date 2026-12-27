@@ -1,0 +1,32 @@
+# Dagster instance config for the single-machine deployment.
+
+storage:
+  postgres:
+    postgres_db:
+      username:
+        env: DAGSTER_PG_USER
+      password:
+        env: DAGSTER_PG_PASSWORD
+      hostname:
+        env: DAGSTER_PG_HOST
+      db_name:
+        env: DAGSTER_PG_DB
+      port: 5432
+
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    # Small machine: a few ingests may overlap during catch-up, but only one
+    # run at a time may write the DuckDB warehouse file.
+    max_concurrent_runs: 3
+    tag_concurrency_limits:
+      - key: "trendlake/warehouse"
+        limit: 1
+
+run_retries:
+  enabled: true
+  max_retries: 0  # jobs opt in with the dagster/max_retries tag
+
+telemetry:
+  enabled: false
