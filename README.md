@@ -1,28 +1,28 @@
 # trendlake
 
-This finds the GitHub repositories whose stars are growing unusually fast. Every hour of public GitHub activity gets downloaded, checked and saved to an Apache Iceberg table. Then dbt works out which repositories are beating their own normal week.
+trendlake finds the GitHub repositories whose star counts grow faster than usual. Each hour, it downloads the public GitHub events, checks them and saves them to an Apache Iceberg table. dbt then compares each repository with its own usual week.
 
-## What surprised me
+## Data source
 
-I planned to use GH Archive, the usual source. My own check rejected the first real hour because it had 4,288 events, and I expected well over 100,000. The archive has been [losing events since 2025](https://github.com/igrigorik/gharchive.org/issues/326).
+The usual source for GitHub events is GH Archive. On the first real hour, the audit in this pipeline rejected the GH Archive file. The file had 4,288 events, and I expected more than 100,000. The archive has [lost events since 2025](https://github.com/igrigorik/gharchive.org/issues/326).
 
-So anything from 6 September 2026 on comes from [OpenDigger's copy](https://github.com/igrigorik/gharchive.org/issues/323), which had about 841,000 events an hour when I measured it. The catch is that someone else runs it, and it could go away.
+For 6 September 2026 and later, trendlake uses [OpenDigger's copy](https://github.com/igrigorik/gharchive.org/issues/323). It had approximately 841,000 events each hour when I measured it. A third party operates this copy, and it can stop.
 
-## How the ranking works
+## Rank formula
 
-Each repository is compared with its own last four weeks:
+The formula compares each repository with its last four weeks:
 
 ```
 score = (this week - usual week) / sqrt(usual week + 25)
 ```
 
-So a huge project having a normal week scores close to zero. A repository needs at least 25 new stars and a score of 3 to show up.
+A very large project with a usual week gets a score near zero. A repository must have 25 new stars and a score of 3 to be on the page.
 
-Some stars are bought. If 90% or more of the people starring a repository did nothing else on GitHub for five weeks, it goes in a separate list with no link. That cutoff is a guess for now.
+Some stars are bought. For each repository, trendlake counts the accounts that did nothing else on GitHub for five weeks. If they are 90% or more of the new stars, the repository goes to a separate list without a link. I did not calibrate the 90% limit.
 
-## Try it
+## Run the demo
 
-It runs on made-up data, with no accounts needed:
+The demo uses synthetic data and needs no accounts.
 
 ```sh
 python -m venv .venv && . .venv/bin/activate
@@ -32,9 +32,9 @@ open demo/site/index.html
 make test
 ```
 
-The demo hides four repositories in the noise. Two should lead the page, one is big but flat and shouldn't appear, and one buys stars and should be held back.
+The demo data contains four special repositories. Two must be at the top of the page. One is large but does not grow, and must not be on the page. One buys stars, and must be on the separate list.
 
-To try three real hours, which is about 640 MB each:
+To use three real hours (approximately 640 MB each), run these commands:
 
 ```sh
 trendlake ingest --latest 3
@@ -44,14 +44,14 @@ trendlake render --out site
 trendlake status
 ```
 
-## How fresh it is
+## Data age
 
-The source publishes each hour about an hour after it ends, so the data is always at least an hour old. What I track is the time from when a file is published to when you can query it. The target is 20 minutes.
+The source publishes each hour approximately one hour after it ends. trendlake measures the time from publication to the first possible query. The target is 20 minutes.
 
-## What isn't done
+## Status
 
-It isn't running anywhere yet. The pieces work in tests and on a few real hours, but I haven't put it on a server or connected it to real Cloudflare storage. The ranking needs weeks of real data before it means much.
+trendlake does not run on a server yet, and I did not connect it to real Cloudflare storage. The tests pass, and I processed a few real hours. The rank needs weeks of real data before it is useful.
 
-At the current volume it should store about 16 GB a month, so storage would cost very little and a small server would be most of the bill. The math, the design choices and the known weak spots are in [docs/design.md](docs/design.md). Setup steps are in [docs/setup.md](docs/setup.md).
+At the current volume, the table uses approximately 16 GB each month. The server is most of the cost. For the cost calculation, the design decisions and the known problems, see [docs/design.md](docs/design.md). For the setup steps, see [docs/setup.md](docs/setup.md).
 
-The code is MIT. The events come from GitHub's public timeline.
+The code has an MIT license. The events come from the public GitHub timeline.
